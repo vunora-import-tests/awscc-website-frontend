@@ -118,7 +118,7 @@ const Hero = () => {
             </div>
 
             <p className="text-lg text-gray-300 font-medium">
-              {f.hero_para_1 ?? 'Student Developer Community'}
+              {f.hero_para_1 ?? 'Student Developer Community (test)'}
             </p>
           </motion.div>
 
