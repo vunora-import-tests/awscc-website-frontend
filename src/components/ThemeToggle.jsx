@@ -1,8 +1,11 @@
 import { motion } from 'framer-motion'
 import { useTheme } from '../contexts/ThemeContext'
 import { fetchSharedBlock, useSharedFields } from '../lib/vunora'
+import { fetchPage, useVunoraEditScope } from '../lib/vunora'
 
 const ThemeToggle = () => {
+  const { data: cmsPage } = fetchPage('app')
+  useVunoraEditScope(cmsPage, "src/components/ThemeToggle.jsx")
   const sb = fetchSharedBlock('17ec66ca0d90a863')
   const f = useSharedFields(sb.data)
   const { isDark, toggleTheme } = useTheme()
