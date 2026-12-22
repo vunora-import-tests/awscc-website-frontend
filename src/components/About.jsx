@@ -48,7 +48,7 @@ const About = () => {
           className="text-center mb-16"
         >
           <h2 className="text-4xl md:text-5xl font-bold mb-6 text-gray-800 dark:text-white">
-            <span className="gradient-text">{f.about_text_13 ?? 'About Our Club'}</span>
+            <span className="gradient-text">{f.about_text_13 ?? 'About Our Club (Walk two)'}</span>
           </h2>
           <p className="text-xl text-gray-600 dark:text-gray-300 max-w-3xl mx-auto">
             {f.about_para_1 ?? 'AWS Cloud Club at Sharda University is a student-driven community focused on cloud computing education, hands-on learning, and professional development.'}
