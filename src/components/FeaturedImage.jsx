@@ -45,7 +45,7 @@ const FeaturedImage = () => {
           className="text-center mb-16"
         >
           <h2 className="text-4xl md:text-5xl font-bold mb-6 text-gray-800 dark:text-white">
-            <span className="gradient-text">{f.featured_image_text_5 ?? 'Our Journey (Walk two repo)'}</span>
+            <span className="gradient-text">{f.featured_image_text_5 ?? 'Our Journey'}</span>
           </h2>
           <p className="text-xl text-gray-600 dark:text-gray-300 max-w-3xl mx-auto">
             {f.featured_image_para_1 ?? 'Building the future of cloud computing education at Sharda University'}
