@@ -63,7 +63,7 @@ const FeaturedImage = () => {
           >
             <div className="relative overflow-hidden rounded-2xl shadow-2xl">
               <img
-                src={f.featured_image_image_src_1 ?? 'https://pub-f30d0521fffc47dd99f79ce4af6e55c9.r2.dev/logo-1.webp'}
+                src={f.featured_image_image_src_1 ?? '/featured_image.jpg'}
                 alt={f.featured_image_image_alt_1 ?? 'AWS Cloud Club Featured Event'}
                 className="w-full h-[400px] sm:h-[500px] object-cover transform hover:scale-105 transition-transform duration-700"
               />
