@@ -104,7 +104,7 @@ const FeaturedImage = () => {
           >
             <div>
               <h3 className="text-2xl lg:text-3xl font-bold text-gray-800 dark:text-white mb-4">
-                {f.featured_image_heading_2 ?? 'Empowering Cloud Excellence (Walk two repo, second)'}
+                {f.featured_image_heading_2 ?? 'Empowering Cloud Excellence'}
               </h3>
               <p className="text-base text-gray-600 dark:text-gray-300 mb-4 leading-relaxed">
                 {f.featured_image_para_3 ?? 'Our AWS Cloud Club has been at the forefront of cloud education, providing students with practical experience and industry-relevant skills. Through workshops, certifications, and hands-on projects, we\'re building the next generation of cloud professionals.'}
