@@ -84,7 +84,7 @@ const FeaturedImage = () => {
               
               {/* Bottom text overlay */}
               <div className="absolute bottom-6 left-6 right-6 text-white">
-                <h3 className="text-xl font-bold mb-2">{f.featured_image_heading_1 ?? 'AWS Workshop Series (Walk 22 Dec repo)'}</h3>
+                <h3 className="text-xl font-bold mb-2">{f.featured_image_heading_1 ?? 'AWS Workshop Series'}</h3>
                 <p className="text-sm opacity-90">{f.featured_image_para_2 ?? 'Hands-on cloud computing training for students'}</p>
               </div>
             </div>
