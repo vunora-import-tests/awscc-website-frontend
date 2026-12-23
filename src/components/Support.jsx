@@ -40,7 +40,7 @@ const Support = () => {
                 <Mic className="w-8 h-8 text-white" />
               </div>
               <div>
-                <h3 className="text-2xl font-bold text-gray-800 dark:text-white">{f.support_heading_1 ?? 'Speaker Proposal B4'}</h3>
+                <h3 className="text-2xl font-bold text-gray-800 dark:text-white">{f.support_heading_1 ?? 'Speaker Proposal'}</h3>
                 <p className="text-gray-600 dark:text-gray-300">{f.support_para_2 ?? 'Share your expertise with our community'}</p>
               </div>
             </div>
