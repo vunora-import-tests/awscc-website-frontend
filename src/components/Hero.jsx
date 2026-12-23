@@ -131,7 +131,7 @@ const Hero = () => {
           >
             <div className="bg-white/10 dark:bg-gray-800/30 backdrop-blur-md rounded-2xl p-4 sm:p-6 md:p-8 border border-white/20 dark:border-gray-600/30">
               <p className="text-base sm:text-lg md:text-xl lg:text-2xl text-white dark:text-gray-100 leading-relaxed text-center">
-                {f.hero_para_2 ?? 'Empowering the next generation of'}
+                {f.hero_para_2 ?? 'Empowering the newest generation of'}
                 <span className="text-aws-orange font-bold"> {f.hero_text_3 ?? 'cloud professionals'}</span> {f.hero_para_3 ?? 'through'}
                 <span className="text-blue-400 font-bold"> {f.hero_text_4 ?? 'hands-on learning'}</span>,
                 <span className="text-green-400 font-bold"> {f.hero_text_5 ?? 'community building'}</span>{f.hero_para_4 ?? ', and'}
