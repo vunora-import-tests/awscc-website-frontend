@@ -20,7 +20,7 @@ const About = () => {
     {
       icon: BookOpen,
       title: (f.about_text_5 ?? 'Workshops'),
-      description: (f.about_text_6 ?? 'Regular technical workshops and certification preparation evenings')
+      description: (f.about_text_6 ?? 'Regular technical workshops and certification preparation sessions')
     },
     {
       icon: Award,
