@@ -105,7 +105,7 @@ const Support = () => {
               </div>
               <div>
                 <h3 className="text-2xl font-bold text-gray-800 dark:text-white">{f.support_heading_3 ?? 'Sponsorship Proposal'}</h3>
-                <p className="text-gray-600 dark:text-gray-300">{f.support_para_3 ?? 'Partner with us to support student growth'}</p>
+                <p className="text-gray-600 dark:text-gray-300">{f.support_para_3 ?? 'Partner with us to support student growth today'}</p>
               </div>
             </div>
             

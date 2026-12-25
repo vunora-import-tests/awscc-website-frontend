@@ -50,7 +50,7 @@ const Contact = () => {
       icon: Clock,
       title: (f.contact_text_8 ?? 'Meet us anytime on discord'),
       info: 'https://discord.gg/Eys77mrks5',
-      description: (f.contact_text_9 ?? 'Regular club meetings and activities')
+      description: (f.contact_text_9 ?? 'Weekly club meetings and activities')
     }
   ];
 
