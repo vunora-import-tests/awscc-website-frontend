@@ -372,6 +372,26 @@ var __VUNORA_DRAFT_FIELDS_VERSION = 1;
 var __VUNORA_DRAFT_UNPAINTED_MAX = 100;
 var __VUNORA_DRAFT_DOCUMENTS_MAX = 500;
 var __VUNORA_PAINT_COLLECTIONS = ['pages', 'shared-blocks', 'posts'];
+var __vunoraEarlierWords = {};
+function __vunoraRegisterEarlierWords(docEntry) {
+    var earlier = docEntry.earlier;
+    if (!earlier || typeof earlier !== 'object')
+        return;
+    for (var name in earlier) {
+        if (!Object.prototype.hasOwnProperty.call(earlier, name))
+            continue;
+        if (name === __VUNORA_POST_BODY_FIELD || !Array.isArray(earlier[name]))
+            continue;
+        var words = [];
+        for (var i = 0; i < earlier[name].length; i++) {
+            var w = earlier[name][i];
+            if (typeof w === 'string' && w.length <= 10000 && __vunoraNorm(w).length >= 3)
+                words.push(w);
+        }
+        if (words.length)
+            __vunoraEarlierWords[docEntry.collection + ':' + String(docEntry.documentId) + ':' + name] = words;
+    }
+}
 function __vunoraRegisterSessionDocuments(documents) {
     var accepted = [];
     if (typeof window === 'undefined')
@@ -398,6 +418,7 @@ function __vunoraRegisterSessionDocuments(documents) {
             if (!pathMatches && !(postDocs && Object.prototype.hasOwnProperty.call(postDocs, docEntry.documentId)))
                 continue;
         }
+        __vunoraRegisterEarlierWords(docEntry);
         for (var name in docEntry.fields) {
             if (!Object.prototype.hasOwnProperty.call(docEntry.fields, name))
                 continue;
@@ -473,6 +494,33 @@ function __vunoraPostDraftFieldsApplied(messageId, painted, offered, body, unpai
         fields.unpainted = unpainted.slice(0, __VUNORA_DRAFT_UNPAINTED_MAX);
     __vunoraPost(out, __VUNORA_DRAFT_FIELDS_APPLIED_TYPE, fields);
 }
+function __vunoraSetWords(el, value, tag) {
+    var shown = el.textContent || '';
+    if (shown === value)
+        return;
+    if (value && shown.trim() === value)
+        return;
+    var texts = 0;
+    var words = [];
+    var empty = [];
+    for (var i = 0; i < el.childNodes.length; i++) {
+        var node = el.childNodes[i];
+        if (node.nodeType !== 3)
+            continue;
+        texts++;
+        if ((node.nodeValue || '').trim())
+            words.push(node);
+        else if (!node.nodeValue)
+            empty.push(node);
+    }
+    var target = words.length === 1 ? words[0] : words.length === 0 && empty.length === 1 ? empty[0] : null;
+    if (words.length > 1 && tag)
+        target = __vunoraFieldTextNode(el, tag);
+    if (target && texts > 1 && !el.childElementCount)
+        target.nodeValue = value;
+    else
+        el.textContent = value;
+}
 function __vunoraPaintFieldValue(collection, docId, fieldName, value) {
     if (typeof document === 'undefined')
         return 0;
@@ -483,9 +531,11 @@ function __vunoraPaintFieldValue(collection, docId, fieldName, value) {
         return 0;
     var tag = collection + ':' + docId + ':' + fieldName;
     var esc = String(tag).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-    var targets = [];
+    var elAnchor = anchor ? __vunoraElementAnchor(anchor) : null;
+    var isText = !!elAnchor && __vunoraTextLeafOrder(anchor) >= 0;
+    var targets = elAnchor && isText ? __vunoraShownAt(elAnchor) : [];
     try {
-        var tagged = document.querySelectorAll('[data-vunora-field="' + esc + '"]');
+        var tagged = targets.length > 0 ? [] : document.querySelectorAll('[data-vunora-field="' + esc + '"]');
         for (var ti = 0; ti < tagged.length; ti++) {
             var tel = tagged[ti];
             if (tel)
@@ -495,8 +545,7 @@ function __vunoraPaintFieldValue(collection, docId, fieldName, value) {
     catch (err) {
         return 0;
     }
-    var elAnchor = anchor ? __vunoraElementAnchor(anchor) : null;
-    if (elAnchor && __vunoraTextLeafOrder(anchor) >= 0) {
+    if (elAnchor && isText) {
         try {
             var anchored = document.querySelectorAll(__vunoraAnchorSelector(elAnchor));
             for (var ai = 0; ai < anchored.length; ai++) {
@@ -516,8 +565,7 @@ function __vunoraPaintFieldValue(collection, docId, fieldName, value) {
         if (!__vunoraInBody(pel))
             continue;
         if (__vunoraPaintsWhole(pel, tag)) {
-            if (pel.textContent !== value)
-                pel.textContent = value;
+            __vunoraSetWords(pel, value, tag);
             painted++;
             continue;
         }
@@ -555,12 +603,102 @@ function __vunoraTextChildren(el) {
     }
     return out;
 }
+// ── Text drawn by a shared component ──
+function __vunoraReactRecord(el, now, v16) {
+    var keys = Object.keys(el);
+    for (var i = 0; i < keys.length; i++) {
+        var key = keys[i];
+        if (key.indexOf(now) === 0 || key.indexOf(v16) === 0)
+            return el[key];
+    }
+    return null;
+}
+function __vunoraHandedDown(props, shown) {
+    var given = props.children;
+    if (given === null || given === undefined || given === '' || typeof given === 'boolean')
+        return false;
+    if (shown !== given && !(Array.isArray(shown) && shown.indexOf(given) >= 0))
+        return false;
+    if (typeof given === 'object')
+        return true;
+    for (var name in props) {
+        if (name !== 'children' && props[name] === given)
+            return false;
+    }
+    return true;
+}
+function __vunoraTextSites(cands) {
+    var sites = Object.create(null);
+    for (var i = 0; i < cands.length; i++) {
+        var c = cands[i];
+        if (c && c.elAnchor && __vunoraTextLeafOrder(c.anchor) >= 0)
+            sites[c.elAnchor] = true;
+    }
+    return sites;
+}
+function __vunoraCallSite(el, sites) {
+    var own = el.getAttribute('data-vunora-anchor');
+    if (own && sites[own])
+        return '';
+    try {
+        var fiber = __vunoraReactRecord(el, '__reactFiber$', '__reactInternalInstance$');
+        if (!fiber)
+            return '';
+        var props = __vunoraReactRecord(el, '__reactProps$', '__reactEventHandlers$') || fiber.memoizedProps;
+        if (!props)
+            return '';
+        var up = fiber.return;
+        for (var i = 0; up && i < 40; i++, up = up.return) {
+            if (typeof up.type === 'string')
+                continue;
+            var seen = [up, up.alternate];
+            for (var s = 0; s < 2; s++) {
+                var call = seen[s] && seen[s].memoizedProps;
+                var site = call && call['data-vunora-anchor'];
+                if (typeof site === 'string' && sites[site] && __vunoraHandedDown(call, props.children))
+                    return site;
+            }
+        }
+    }
+    catch (e) { /* a record of another shape */ }
+    return '';
+}
+var __vunoraShown = { at: 0, by: {} };
+function __vunoraReadShown(sites) {
+    var by = Object.create(null);
+    if (Object.keys(sites).length === 0) {
+        __vunoraShown = { at: Date.now(), by: by };
+        return by;
+    }
+    var all = document.body.getElementsByTagName('*');
+    for (var i = 0; i < all.length; i++) {
+        var el = all[i];
+        var site = el ? __vunoraCallSite(el, sites) : '';
+        if (el && site)
+            (by[site] = by[site] || []).push(el);
+    }
+    __vunoraShown = { at: Date.now(), by: by };
+    return by;
+}
+function __vunoraShownAt(elAnchor) {
+    for (var pass = 0; pass < 2; pass++) {
+        var live = (__vunoraShown.by[elAnchor] || []).filter(__vunoraInBody);
+        if (live.length > 0)
+            return live;
+        if (pass > 0 || Date.now() - __vunoraShown.at < 200)
+            break;
+        if (document.querySelector(__vunoraAnchorSelector(elAnchor)))
+            break;
+        __vunoraReadShown(__vunoraTextSites(__vunoraCollectFieldCandidates()));
+    }
+    return [];
+}
 function __vunoraElementTextFields(el, tag) {
     var out = [];
-    var elAnchor = el.getAttribute('data-vunora-anchor');
+    var cands = __vunoraCollectFieldCandidates();
+    var elAnchor = __vunoraCallSite(el, __vunoraTextSites(cands)) || el.getAttribute('data-vunora-anchor');
     var seenOwn = false;
     if (elAnchor) {
-        var cands = __vunoraCollectFieldCandidates();
         for (var i = 0; i < cands.length; i++) {
             var c = cands[i];
             if (!c || c.elAnchor !== elAnchor)
@@ -625,8 +763,49 @@ function __vunoraClaimTextNodes(el, tag) {
         if (!claimed)
             open = true;
     }
-    if (open)
-        __vunoraClaimTextNodesByPlace(nodes, fields);
+    if (!open)
+        return;
+    __vunoraClaimTextNodesByPlace(nodes, fields);
+    __vunoraClaimTextNodesByEarlierWords(nodes, fields);
+}
+function __vunoraClaimTextNodesByEarlierWords(nodes, fields) {
+    var claims = [];
+    for (var f = 0; f < fields.length; f++) {
+        var tag = fields[f].tag;
+        var claimed = false;
+        for (var n = 0; n < nodes.length; n++) {
+            if (nodes[n].__vunoraFieldTag === tag) {
+                claimed = true;
+                break;
+            }
+        }
+        var words = claimed ? [] : __vunoraEarlierWords[tag] || [];
+        for (var i = 0; i < words.length; i++) {
+            var want = __vunoraNorm(words[i]);
+            var found = [];
+            for (var m = 0; m < nodes.length; m++) {
+                if (!nodes[m].__vunoraFieldTag && __vunoraNorm(nodes[m].nodeValue || '') === want)
+                    found.push(m);
+            }
+            if (found.length === 0)
+                continue;
+            if (found.length === 1)
+                claims.push({ tag: tag, at: found[0] });
+            break;
+        }
+    }
+    for (var c = 0; c < claims.length; c++) {
+        var claim = claims[c];
+        var rival = false;
+        for (var r = 0; r < claims.length; r++) {
+            if (r !== c && claims[r].at === claim.at) {
+                rival = true;
+                break;
+            }
+        }
+        if (!rival)
+            nodes[claim.at].__vunoraFieldTag = claim.tag;
+    }
 }
 function __vunoraClaimTextNodesByPlace(nodes, all) {
     var fields = [];
@@ -1175,17 +1354,23 @@ function __vunoraDynamicList(item, selector) {
         return { listTooLarge: true };
     return { listCount: count, listHtml: html };
 }
-function __vunoraHandleDynamicSelect(el, selectionMode) {
+function __vunoraHandleDynamicSelect(el, selectionMode, field, occurrence) {
     var item = __vunoraDynamicItem(el);
-    if (!item)
+    var html = String((item && item.outerHTML) || '');
+    var selector = item ? __vunoraDynamicSelector(item) : '';
+    var capture = {};
+    if (html && html.length <= 100000 && selector.length <= 240) {
+        capture = { renderedHtml: html, itemSelector: selector };
+        var list = __vunoraDynamicList(item, selector);
+        Object.keys(list).forEach(function (k) { capture[k] = list[k]; });
+    }
+    else if (!selectionMode) {
         return;
-    var html = String(item.outerHTML || '');
-    if (!html || html.length > 100000)
-        return;
-    var selector = __vunoraDynamicSelector(item);
-    var capture = { renderedHtml: html, itemSelector: selector };
-    var list = __vunoraDynamicList(item, selector);
-    Object.keys(list).forEach(function (k) { capture[k] = list[k]; });
+    }
+    if (field)
+        capture.field = field;
+    if (typeof occurrence === 'number')
+        capture.occurrence = occurrence;
     __vunoraHandleAnchorSelect(el, capture, selectionMode);
 }
 function __vunoraHandleFieldFocus(el) {
@@ -1320,11 +1505,41 @@ function __vunoraRunFieldMatch() {
     }
     var matched = 0;
     var anchorTagged = [];
+    var placed = {};
+    var shownBy = __vunoraReadShown(__vunoraTextSites(candidates));
+    var old = document.querySelectorAll('[data-vunora-field]');
+    for (var od = 0; od < old.length; od++) {
+        var oel = old[od];
+        var held = oel ? byTag[oel.getAttribute('data-vunora-field') || ''] : null;
+        var home = held && held.elAnchor && __vunoraTextLeafOrder(held.anchor) >= 0 ? shownBy[held.elAnchor] : null;
+        if (!oel || !home || home.indexOf(oel) >= 0 || oel.getAttribute('data-vunora-anchor') === held.elAnchor)
+            continue;
+        oel.removeAttribute('data-vunora-field');
+    }
+    for (var pc = 0; pc < candidates.length; pc++) {
+        var pcand = candidates[pc];
+        var drawn = pcand && pcand.elAnchor && __vunoraTextLeafOrder(pcand.anchor) >= 0 ? shownBy[pcand.elAnchor] : null;
+        if (!pcand || !drawn)
+            continue;
+        placed[pcand.tag] = true;
+        for (var dr = 0; dr < drawn.length; dr++) {
+            var del = drawn[dr];
+            if (!del || __vunoraFieldMatchSkip(del) || __vunoraInList(anchorTagged, del))
+                continue;
+            del.setAttribute('data-vunora-field', pcand.tag);
+            anchorTagged.push(del);
+        }
+    }
     for (var c = 0; c < candidates.length; c++) {
         var cand = candidates[c];
         if (!cand)
             continue;
         if (cand.elAnchor && __vunoraMatchAnchored(cand, anchorTagged)) {
+            matched++;
+            placed[cand.tag] = true;
+            continue;
+        }
+        if (placed[cand.tag]) {
             matched++;
             continue;
         }
@@ -1382,11 +1597,106 @@ function __vunoraRunFieldMatch() {
                     hit = true;
             }
         }
-        if (hit)
+        if (hit) {
+            matched++;
+            placed[cand.tag] = true;
+        }
+    }
+    var late = __vunoraMatchEarlierWords(placed);
+    for (var l = 0; l < late.length; l++) {
+        if (byTag[late[l]])
             matched++;
     }
     window.__vunoraFieldMatch = { matched: matched, total: candidates.length };
     __vunoraPostFieldMatchReport(matched, candidates.length);
+}
+function __vunoraMatchEarlierWords(placed) {
+    var out = [];
+    var tags = [];
+    var shown = Object.create(null);
+    for (var tag in __vunoraEarlierWords) {
+        if (placed[tag] || !__vunoraNeedsPlace(tag))
+            continue;
+        tags.push(tag);
+        var own = __vunoraEarlierWords[tag] || [];
+        for (var o = 0; o < own.length; o++)
+            shown[__vunoraNorm(own[o])] = [];
+    }
+    if (tags.length === 0)
+        return out;
+    var all = document.body.getElementsByTagName('*');
+    for (var a = 0; a < all.length; a++) {
+        var el = all[a];
+        if (!el)
+            continue;
+        var keys = [];
+        for (var n = 0; n < el.childNodes.length; n++) {
+            var node = el.childNodes[n];
+            if (node && node.nodeType === 3)
+                keys.push(__vunoraNorm(node.nodeValue || ''));
+        }
+        if (keys.length > 1 && !el.childElementCount) {
+            var whole = __vunoraNorm(el.textContent || '');
+            if (keys.indexOf(whole) < 0)
+                keys.push(whole);
+        }
+        for (var k = 0; k < keys.length; k++) {
+            var list = shown[keys[k]];
+            if (list && !__vunoraFieldMatchSkip(el))
+                list.push(el);
+        }
+    }
+    var claims = [];
+    for (var g = 0; g < tags.length; g++) {
+        var words = __vunoraEarlierWords[tags[g]] || [];
+        for (var i = 0; i < words.length; i++) {
+            var hits = shown[__vunoraNorm(words[i])] || [];
+            var free = [];
+            for (var h = 0; h < hits.length; h++) {
+                var hel = hits[h];
+                if (hel && !hel.getAttribute('data-vunora-field'))
+                    free.push(hel);
+            }
+            if (free.length === 0)
+                continue;
+            if (free.length === 1)
+                claims.push({ tag: tags[g], el: free[0] });
+            break;
+        }
+    }
+    for (var c = 0; c < claims.length; c++) {
+        var claim = claims[c];
+        var rival = false;
+        for (var r = 0; r < claims.length; r++) {
+            if (r !== c && claims[r].el === claim.el) {
+                rival = true;
+                break;
+            }
+        }
+        if (rival)
+            continue;
+        claim.el.setAttribute('data-vunora-field', claim.tag);
+        out.push(claim.tag);
+    }
+    return out;
+}
+function __vunoraNeedsPlace(tag) {
+    var info = __vunoraParseFieldTag(tag);
+    if (!info || __vunoraStoredFieldValue(info.collection, info.docId, info.fieldName) === null)
+        return false;
+    var anchor = __vunoraLocatorAnchor(info.collection, info.docId, info.fieldName);
+    if (__vunoraIsAttrAnchor(anchor))
+        return false;
+    try {
+        var esc = String(tag).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+        if (document.querySelector('[data-vunora-field="' + esc + '"]'))
+            return false;
+        var elAnchor = anchor ? __vunoraElementAnchor(anchor) : null;
+        return !elAnchor || !document.querySelector(__vunoraAnchorSelector(elAnchor));
+    }
+    catch (e) {
+        return false;
+    }
 }
 var __vunoraLastMatchReport = null;
 function __vunoraPostFieldMatchReport(matched, total) {
@@ -1451,13 +1761,16 @@ var __VUNORA_CANVAS_MAX_STYLES_NAMES = 32;
 var __VUNORA_CANVAS_STYLE_CLASS_RE = /^v-[a-z0-9]{1,32}$/;
 var __VUNORA_CANVAS_DROP_EDGE = 12;
 var __vunoraCanvasSelectedAnchor = null;
+var __vunoraCanvasSelectedOccurrence = null;
 var __vunoraLastCanvasTreeKey = null;
 var __vunoraLastPageTextKey = null;
 var __vunoraPageTextTimer = null;
 var __vunoraLastCanvasGeometryKey = null;
 var __vunoraCanvasSectionAnchor = null;
+var __vunoraCanvasSectionOccurrence = null;
 var __vunoraLastCanvasSectionGeometryKey = null;
 var __vunoraCanvasWatch = [];
+var __vunoraCanvasWatchCopies = [];
 var __vunoraCanvasWatchKeys = [];
 var __VUNORA_CANVAS_FULL_TEXT_TYPE = 'vunora-canvas-full-text';
 var __VUNORA_CANVAS_FULL_TEXT_MAX = 5000;
@@ -1473,6 +1786,7 @@ var __VUNORA_CANVAS_VOID_TAGS = '|area|base|br|col|embed|hr|img|input|link|meta|
 // ── Native reorder drag state ──
 var __VUNORA_CANVAS_DRAG_THRESHOLD = 4;
 var __vunoraCanvasDragAllowed = true;
+var __vunoraCanvasDragPage = null;
 var __vunoraCanvasNativeDrag = null;
 var __vunoraCanvasDragClickSuppress = false;
 function __vunoraCanvasRect(el) {
@@ -1594,6 +1908,76 @@ function __vunoraCanvasFirstClass(el) {
     }
     return null;
 }
+var __VUNORA_CANVAS_LOOK_TAGS = '|h1|h2|h3|h4|h5|h6|p|a|button|section|div|article|';
+function __vunoraCanvasClasses(el, tagName, rect) {
+    if (__VUNORA_CANVAS_LOOK_TAGS.indexOf('|' + tagName + '|') < 0)
+        return null;
+    if (rect.width <= 1 || rect.height <= 1)
+        return null;
+    var names = String(el.getAttribute('class') || '').split(/\s+/).filter(function (name) {
+        return name && name.indexOf('vunora-') !== 0 && !__VUNORA_CANVAS_STYLE_CLASS_RE.test(name);
+    }).join(' ');
+    if (!names || names.length > 400)
+        return null;
+    try {
+        var cs = getComputedStyle(el);
+        if (cs.display === 'none' || cs.position === 'absolute' || cs.position === 'fixed')
+            return null;
+        if (cs.visibility === 'hidden' && !el.style.visibility)
+            return null;
+        if (Number(cs.opacity) === 0 && cs.opacity !== '' && !el.style.opacity)
+            return null;
+    }
+    catch (e) {
+        return null;
+    }
+    return names;
+}
+function __vunoraCanvasPaint(el) {
+    var cs = getComputedStyle(el);
+    if ((cs.backgroundClip || cs.webkitBackgroundClip) === 'text')
+        return '';
+    if (cs.backgroundImage && cs.backgroundImage !== 'none')
+        return 'image';
+    var color = String(cs.backgroundColor || '');
+    if (!color || color === 'transparent' || /^rgba\(.*,\s*0\)$|\/\s*0\)$/.test(color))
+        return '';
+    return color.slice(0, 64);
+}
+function __vunoraCanvasUnderlay(el) {
+    for (var i = 0; i < el.children.length && i < 4; i++) {
+        var kid = el.children[i];
+        var position = getComputedStyle(kid).position;
+        if (position !== 'absolute' && position !== 'fixed')
+            continue;
+        var box = el.getBoundingClientRect();
+        var own = kid.getBoundingClientRect();
+        if (own.width < box.width * 0.9 || own.height < box.height * 0.9)
+            continue;
+        if (/^(img|picture|video|canvas)$/i.test(kid.tagName) || kid.querySelector('img,video,canvas'))
+            return 'image';
+        var paint = __vunoraCanvasPaint(kid);
+        if (paint)
+            return paint;
+    }
+    return '';
+}
+function __vunoraCanvasGround(el, known) {
+    if (!el || el.nodeType !== 1)
+        return '';
+    var held = known.get(el);
+    if (held !== undefined)
+        return held;
+    var ground = '';
+    try {
+        ground = __vunoraCanvasPaint(el) || __vunoraCanvasUnderlay(el);
+    }
+    catch (e) { /* noop */ }
+    if (!ground)
+        ground = __vunoraCanvasGround(el.parentElement, known);
+    known.set(el, ground);
+    return ground;
+}
 function __vunoraCanvasNodes() {
     var nodes = [];
     var truncated = false;
@@ -1601,6 +1985,9 @@ function __vunoraCanvasNodes() {
     if (typeof document === 'undefined' || !document.body) {
         return { nodes: nodes, truncated: truncated };
     }
+    var grounds = new Map();
+    var pageGround = __vunoraCanvasGround(document.body, grounds);
+    var classesLeft = 64000;
     var els;
     try {
         els = document.querySelectorAll('[data-vunora-anchor]');
@@ -1644,6 +2031,14 @@ function __vunoraCanvasNodes() {
         var firstClass = __vunoraCanvasFirstClass(el);
         if (firstClass)
             out.className = firstClass;
+        var classes = __vunoraCanvasClasses(el, tagName, rect);
+        if (classes && classes.length <= classesLeft) {
+            out.classes = classes;
+            classesLeft -= classes.length;
+        }
+        var ground = __vunoraCanvasGround(el, grounds);
+        if (ground && ground !== pageGround)
+            out.ground = ground;
         var widget = String(el.getAttribute('data-vunora-widget') || '');
         if (/^[a-z][a-z0-9-]{0,63}$/.test(widget))
             out.widget = widget;
@@ -1667,7 +2062,8 @@ function __vunoraPostCanvasTree() {
         key += '|' + n.anchor + '>' + String(n.parentAnchor) + ':' + n.tagName +
             ':' + String(n.text || '') + ':' + String(n.domId || '') + ':' + String(n.className || '') +
             ':' + String(n.fullText || '') +
-            ':' + String(n.widget || '') + ':' + (n.placement ? 'p' : '');
+            ':' + String(n.widget || '') + ':' + (n.placement ? 'p' : '') +
+            ':' + String(n.classes || '') + ':' + String(n.ground || '');
     }
     if (key === __vunoraLastCanvasTreeKey)
         return;
@@ -1818,6 +2214,45 @@ function __vunoraPostCanvasPageText() {
         path: __vunoraNormPath().slice(0, __VUNORA_PAGE_PATH_MAX),
     });
 }
+function __vunoraAnchorElements(anchor) {
+    var found = [];
+    var els;
+    try {
+        els = document.querySelectorAll(__vunoraAnchorSelector(anchor));
+    }
+    catch (e) {
+        return found;
+    }
+    for (var i = 0; i < els.length; i++) {
+        var el = els[i];
+        if (el && __vunoraCanvasRect(el))
+            found.push(el);
+    }
+    return found;
+}
+function __vunoraAnchorElement(anchor, occurrence) {
+    if (typeof occurrence === 'number')
+        return __vunoraAnchorElements(anchor)[occurrence] || null;
+    try {
+        return document.querySelector(__vunoraAnchorSelector(anchor));
+    }
+    catch (e) {
+        return null;
+    }
+}
+function __vunoraAnchorOccurrence(el) {
+    var same = __vunoraAnchorElements(el.getAttribute('data-vunora-anchor') || '');
+    if (same.length < 2)
+        return null;
+    for (var i = 0; i < same.length && i < __VUNORA_CANVAS_MAX_NODES; i++) {
+        if (same[i] === el)
+            return i;
+    }
+    return null;
+}
+function __vunoraIsOccurrence(value) {
+    return typeof value === 'number' && isFinite(value) && Math.floor(value) === value && value >= 0 && value < __VUNORA_CANVAS_MAX_NODES;
+}
 function __vunoraPostCanvasGeometry() {
     if (!__vunoraInCanvas())
         return;
@@ -1825,13 +2260,13 @@ function __vunoraPostCanvasGeometry() {
     var anchor = __vunoraCanvasSelectedAnchor;
     if (!anchor || typeof document === 'undefined')
         return;
-    var posted = __vunoraPostAnchorGeometry(anchor, __vunoraLastCanvasGeometryKey);
+    var posted = __vunoraPostAnchorGeometry(anchor, __vunoraLastCanvasGeometryKey, __vunoraCanvasSelectedOccurrence);
     if (posted !== null)
         __vunoraLastCanvasGeometryKey = posted;
     var section = __vunoraCanvasSectionAnchor;
     if (!section || section === anchor)
         return;
-    var sectionPosted = __vunoraPostAnchorGeometry(section, __vunoraLastCanvasSectionGeometryKey);
+    var sectionPosted = __vunoraPostAnchorGeometry(section, __vunoraLastCanvasSectionGeometryKey, __vunoraCanvasSectionOccurrence);
     if (sectionPosted !== null)
         __vunoraLastCanvasSectionGeometryKey = sectionPosted;
 }
@@ -1842,19 +2277,19 @@ function __vunoraPostWatchedGeometry() {
         var watched = __vunoraCanvasWatch[i];
         if (watched === undefined)
             continue;
-        var posted = __vunoraPostAnchorGeometry(watched, __vunoraCanvasWatchKeys[i] || null);
+        var watchedCopy = watched === __vunoraCanvasSelectedAnchor
+            ? __vunoraCanvasSelectedOccurrence
+            : watched === __vunoraCanvasSectionAnchor ? __vunoraCanvasSectionOccurrence : null;
+        var named = __vunoraCanvasWatchCopies[i];
+        var posted = typeof named === 'number'
+            ? __vunoraPostAnchorGeometry(watched, __vunoraCanvasWatchKeys[i] || null, named, true)
+            : __vunoraPostAnchorGeometry(watched, __vunoraCanvasWatchKeys[i] || null, watchedCopy);
         if (posted !== null)
             __vunoraCanvasWatchKeys[i] = posted;
     }
 }
-function __vunoraPostAnchorGeometry(anchor, lastKey) {
-    var el;
-    try {
-        el = document.querySelector(__vunoraAnchorSelector(anchor));
-    }
-    catch (e) {
-        return null;
-    }
+function __vunoraPostAnchorGeometry(anchor, lastKey, occurrence, named) {
+    var el = __vunoraAnchorElement(anchor, occurrence);
     if (!el)
         return null;
     var rect = __vunoraCanvasRect(el);
@@ -1868,11 +2303,12 @@ function __vunoraPostAnchorGeometry(anchor, lastKey) {
         return null;
     __vunoraPost(out, 'vunora-canvas-geometry', {
         anchor: anchor,
+        occurrence: named ? occurrence : undefined,
         rect: rect,
     });
     return key;
 }
-function __vunoraApplyCanvasSelection(anchor, anchors, hiddenAnchors, lockedAnchors, sectionAnchor) {
+function __vunoraApplyCanvasSelection(anchor, anchors, hiddenAnchors, lockedAnchors, sectionAnchor, occurrence, sectionOccurrence) {
     if (typeof document === 'undefined')
         return;
     if (Array.isArray(hiddenAnchors))
@@ -1893,21 +2329,17 @@ function __vunoraApplyCanvasSelection(anchor, anchors, hiddenAnchors, lockedAnch
         pv.removeAttribute('data-vunora-canvas-locked');
     }
     __vunoraCanvasSelectedAnchor = null;
+    __vunoraCanvasSelectedOccurrence = null;
     __vunoraLastCanvasGeometryKey = null;
     __vunoraCanvasSectionAnchor = null;
+    __vunoraCanvasSectionOccurrence = null;
     __vunoraLastCanvasSectionGeometryKey = null;
     var selected = Array.isArray(anchors) ? anchors : (typeof anchor === 'string' && anchor ? [anchor] : []);
     for (var s = 0; s < selected.length; s++) {
         var selectedAnchor = selected[s];
         if (selectedAnchor === undefined)
             continue;
-        var selectedEl;
-        try {
-            selectedEl = document.querySelector(__vunoraAnchorSelector(selectedAnchor));
-        }
-        catch (e) {
-            selectedEl = null;
-        }
+        var selectedEl = __vunoraAnchorElement(selectedAnchor, selectedAnchor === anchor ? occurrence : null);
         if (selectedEl)
             selectedEl.setAttribute('data-vunora-canvas-selected', selectedAnchor === anchor ? '1' : '2');
     }
@@ -1933,19 +2365,18 @@ function __vunoraApplyCanvasSelection(anchor, anchors, hiddenAnchors, lockedAnch
     applyState(lockedAnchors, 'data-vunora-canvas-locked');
     if (typeof anchor === 'string' && anchor) {
         __vunoraCanvasSelectedAnchor = anchor;
-        if (typeof sectionAnchor === 'string' && sectionAnchor)
+        if (typeof occurrence === 'number')
+            __vunoraCanvasSelectedOccurrence = occurrence;
+        if (typeof sectionAnchor === 'string' && sectionAnchor) {
             __vunoraCanvasSectionAnchor = sectionAnchor;
+            if (typeof sectionOccurrence === 'number')
+                __vunoraCanvasSectionOccurrence = sectionOccurrence;
+        }
         __vunoraPostCanvasGeometry();
     }
 }
-function __vunoraRevealCanvasSelection(anchor) {
-    var el;
-    try {
-        el = document.querySelector(__vunoraAnchorSelector(anchor));
-    }
-    catch (e) {
-        el = null;
-    }
+function __vunoraRevealCanvasSelection(anchor, occurrence) {
+    var el = __vunoraAnchorElement(anchor, occurrence);
     if (!el || typeof el.getBoundingClientRect !== 'function' || typeof el.scrollIntoView !== 'function')
         return;
     var r = el.getBoundingClientRect();
@@ -2121,16 +2552,20 @@ function __vunoraPostCanvasDropTarget(x, y, widget) {
         return;
     var resolved = __vunoraResolveCanvasDrop(x, y);
     __vunoraApplyCanvasDropIndicator(resolved ? resolved.el : null, resolved ? resolved.position : null);
-    var key = widget + '|' + (resolved ? resolved.anchor + '@' + resolved.position : '');
+    var copy = resolved ? __vunoraAnchorOccurrence(resolved.el) : null;
+    var key = widget + '|' + (resolved ? resolved.anchor + '@' + resolved.position + '#' + String(copy) : '');
     if (key === __vunoraLastCanvasDropKey)
         return;
     var out = __vunoraOutbound();
     if (!out)
         return;
     __vunoraLastCanvasDropKey = key;
+    var target = resolved ? { anchor: resolved.anchor, position: resolved.position } : null;
+    if (target && copy !== null)
+        target.occurrence = copy;
     __vunoraPost(out, 'vunora-canvas-drop-target', {
         widget: widget,
-        target: resolved ? { anchor: resolved.anchor, position: resolved.position } : null,
+        target: target,
     });
 }
 // ── Canvas native reorder drag ──
@@ -2143,31 +2578,71 @@ function __vunoraCanvasParentAnchor(el) {
     var pa = parentEl.getAttribute('data-vunora-anchor') || '';
     return pa && pa.length <= __VUNORA_CANVAS_MAX_ANCHOR ? pa : null;
 }
+function __vunoraCanvasParentEl(el) {
+    return el.parentElement ? el.parentElement.closest('[data-vunora-anchor]') : null;
+}
+function __vunoraCanvasMovable(el) {
+    var anchor = el.getAttribute('data-vunora-anchor') || '';
+    if (!anchor || anchor.length > __VUNORA_CANVAS_MAX_ANCHOR)
+        return false;
+    var parentEl = __vunoraCanvasParentEl(el);
+    var page = __vunoraCanvasDragPage;
+    if (!page)
+        return !!parentEl;
+    if (parentEl && __vunoraInPageFile(el) && __vunoraInPageFile(parentEl))
+        return true;
+    var copy = __vunoraAnchorOccurrence(el) || 0;
+    for (var i = 0; i < page.parts.length; i++) {
+        if (page.parts[i].anchor === anchor && page.parts[i].occurrence === copy)
+            return true;
+    }
+    return false;
+}
+function __vunoraInPageFile(el) {
+    return (el.getAttribute('data-vunora-anchor') || '').split('#')[0] === __vunoraCanvasDragPage.file;
+}
+function __vunoraCanvasLift(from) {
+    var picked = __vunoraCanvasSelectedAnchor
+        ? __vunoraAnchorElement(__vunoraCanvasSelectedAnchor, __vunoraCanvasSelectedOccurrence)
+        : null;
+    if (picked && picked.contains(from) && __vunoraCanvasMovable(picked))
+        return picked;
+    var el = from.closest('[data-vunora-anchor]');
+    while (el && !__vunoraCanvasMovable(el)) {
+        if (!__vunoraCanvasDragPage || __vunoraInPageFile(el))
+            return null;
+        el = __vunoraCanvasParentEl(el);
+    }
+    return el;
+}
 function __vunoraResolveCanvasReorder(x, y, drag) {
     var resolved = __vunoraResolveCanvasDrop(x, y);
-    if (!resolved || resolved.el === drag.el)
+    var el = resolved ? resolved.el : null;
+    while (el && __vunoraCanvasParentEl(el) !== drag.parentEl)
+        el = __vunoraCanvasParentEl(el);
+    if (!el || el === drag.el || !__vunoraCanvasMovable(el))
         return null;
-    var targetParent = __vunoraCanvasParentAnchor(resolved.el);
-    if (targetParent === null || targetParent !== drag.parentAnchor)
+    var rect = __vunoraCanvasRect(el);
+    if (!rect)
         return null;
-    var edge = resolved.position;
-    if (edge === 'inside') {
-        var rect = __vunoraCanvasRect(resolved.el);
-        if (!rect)
-            return null;
-        edge = !(rect.height > 0) || y - rect.y < rect.height / 2 ? 'before' : 'after';
-    }
-    return { el: resolved.el, anchor: resolved.anchor, edge: edge };
+    return { el: el, edge: !(rect.height > 0) || y - rect.y < rect.height / 2 ? 'before' : 'after' };
 }
-function __vunoraPostCanvasReorder(sourceAnchor, targetAnchor, edge) {
+function __vunoraPostCanvasReorder(source, target, edge) {
     var out = __vunoraOutbound();
     if (!out)
         return;
-    __vunoraPost(out, 'vunora-canvas-reorder', {
-        source: sourceAnchor,
-        target: targetAnchor,
+    var move = {
+        source: source.getAttribute('data-vunora-anchor'),
+        target: target.getAttribute('data-vunora-anchor'),
         edge: edge,
-    });
+    };
+    var sourceCopy = __vunoraAnchorOccurrence(source);
+    var targetCopy = __vunoraAnchorOccurrence(target);
+    if (sourceCopy !== null)
+        move.sourceOccurrence = sourceCopy;
+    if (targetCopy !== null)
+        move.targetOccurrence = targetCopy;
+    __vunoraPost(out, 'vunora-canvas-reorder', move);
 }
 function __vunoraCancelCanvasNativeDrag(suppressClick) {
     var drag = __vunoraCanvasNativeDrag;
@@ -2188,6 +2663,37 @@ var __vunoraActiveEdit = null;
 var __vunoraPendingEdits = {};
 var __vunoraTypingSent = false;
 var __vunoraPendingCanvasTexts = {};
+function __vunoraSayTyping(edit) {
+    edit.typed = true;
+    if (__vunoraTypingSent)
+        return;
+    var out = __vunoraOutbound();
+    if (!out)
+        return;
+    __vunoraTypingSent = true;
+    __vunoraPost(out, 'vunora-field-typing', null);
+}
+function __vunoraSayToolbarChange(edit) {
+    if (edit.el.innerHTML !== edit.prevHtml || edit.indent !== edit.initialIndent)
+        __vunoraSayTyping(edit);
+}
+function __vunoraSayTypingDone() {
+    if (!__vunoraTypingSent)
+        return;
+    if (__vunoraActiveEdit && __vunoraActiveEdit.typed)
+        return;
+    if (Object.keys(__vunoraPendingEdits).length > 0)
+        return;
+    if (Object.keys(__vunoraPendingCanvasTexts).length > 0)
+        return;
+    if (Object.keys(__vunoraPendingCanvasRichTexts).length > 0)
+        return;
+    var out = __vunoraOutbound();
+    if (!out)
+        return;
+    __vunoraTypingSent = false;
+    __vunoraPost(out, 'vunora-field-typing-done', null);
+}
 var __vunoraCanvasTextLocks = {};
 var __vunoraPendingCanvasRichTexts = {};
 var __vunoraCanvasRichBaselines = {};
@@ -2472,7 +2978,7 @@ function __vunoraMountRichToolbar(edit) {
             el.appendChild(option);
         }
         el.value = value;
-        el.addEventListener('change', function () { onChange(el.value); edit.el.focus(); });
+        el.addEventListener('change', function () { onChange(el.value); __vunoraSayTyping(edit); edit.el.focus(); });
         toolbar.appendChild(el);
     }
     function button(label, text, onClick) {
@@ -2481,7 +2987,7 @@ function __vunoraMountRichToolbar(edit) {
         el.setAttribute('aria-label', label);
         el.textContent = text;
         el.addEventListener('pointerdown', function (e) { e.preventDefault(); });
-        el.addEventListener('click', function (e) { e.preventDefault(); onClick(); if (!toolbar.contains(document.activeElement))
+        el.addEventListener('click', function (e) { e.preventDefault(); onClick(); __vunoraSayToolbarChange(edit); if (!toolbar.contains(document.activeElement))
             edit.el.focus(); });
         toolbar.appendChild(el);
     }
@@ -2518,6 +3024,7 @@ function __vunoraMountRichToolbar(edit) {
             var href = String(input.value || '');
             if (href.charAt(0) === '/' || href.charAt(0) === '#' || /^(https?:|mailto:|tel:)/i.test(href))
                 __vunoraRichWrap(edit, 'a', href);
+            __vunoraSayToolbarChange(edit);
             input.remove();
         } });
         toolbar.appendChild(input);
@@ -2598,6 +3105,7 @@ function __vunoraCancelEdit(edit) {
         return;
     if (edit.kind === 'canvas-field') {
         __vunoraFinishCanvasFieldEdit(edit, edit.prevText);
+        __vunoraSayTypingDone();
         return;
     }
     if (edit.prevHtml !== undefined)
@@ -2609,6 +3117,7 @@ function __vunoraCancelEdit(edit) {
         edit.el.blur();
     }
     catch (e) { /* noop */ }
+    __vunoraSayTypingDone();
 }
 function __vunoraCommitEdit(edit) {
     if (edit.done)
@@ -2625,6 +3134,7 @@ function __vunoraCommitEdit(edit) {
     var value = el.textContent || '';
     if (value === edit.prevText) {
         __vunoraTeardownEdit(edit);
+        __vunoraSayTypingDone();
         return;
     }
     var out = __vunoraOutbound();
@@ -2700,15 +3210,7 @@ function __vunoraStartEdit(el) {
     edit.onBlur = function () {
         __vunoraCommitEdit(edit);
     };
-    edit.onInput = function () {
-        if (__vunoraTypingSent)
-            return;
-        var out = __vunoraOutbound();
-        if (!out)
-            return;
-        __vunoraTypingSent = true;
-        __vunoraPost(out, 'vunora-field-typing', null);
-    };
+    edit.onInput = function () { __vunoraSayTyping(edit); };
     el.setAttribute('contenteditable', 'plaintext-only');
     var mode = '';
     try {
@@ -2830,7 +3332,7 @@ function __vunoraCanvasFlipText(el, anchor, value, unlock) {
         catch (e) { /* noop */ }
     }
     var land = function () {
-        el.textContent = value;
+        __vunoraSetWords(el, value);
         if (unlock)
             el.removeAttribute('data-vunora-compare-locked');
     };
@@ -2912,6 +3414,8 @@ function __vunoraStartCanvasTextEdit(el) {
         return;
     if (__vunoraCanvasLockedEl(el))
         return;
+    if (__vunoraElementTextFields(el, el.getAttribute('data-vunora-field') || '').length > 0)
+        return;
     if (__vunoraActiveEdit && __vunoraActiveEdit.el !== el)
         __vunoraCommitEdit(__vunoraActiveEdit);
     var richMeta = __vunoraRichMeta(el);
@@ -2953,6 +3457,7 @@ function __vunoraStartCanvasTextEdit(el) {
             __vunoraCommitCanvasText(edit);
         }, 0);
     };
+    edit.onInput = function () { __vunoraSayTyping(edit); };
     el.setAttribute('contenteditable', 'true');
     el.setAttribute('data-vunora-editing', '1');
     try {
@@ -2961,6 +3466,7 @@ function __vunoraStartCanvasTextEdit(el) {
     catch (e) { /* noop */ }
     el.addEventListener('keydown', edit.onKeydown);
     el.addEventListener('blur', edit.onBlur);
+    el.addEventListener('input', edit.onInput);
     __vunoraActiveEdit = edit;
     __vunoraMountRichToolbar(edit);
     try {
@@ -2986,6 +3492,25 @@ function __vunoraCaretAt(x, y) {
     catch (e) { /* no caret API */ }
     return null;
 }
+function __vunoraShowsOnly(el, field) {
+    var filled = 0;
+    var emptied = !__vunoraNorm(field.value);
+    var nodes = __vunoraTextChildren(el);
+    for (var i = 0; i < nodes.length; i++) {
+        if (__vunoraNorm(nodes[i].nodeValue || ''))
+            filled++;
+        else if (nodes[i].__vunoraFieldTag === field.tag)
+            emptied = true;
+    }
+    if (filled === 0 || (filled === 1 && !emptied))
+        return true;
+    var shown = __vunoraNorm(el.textContent || '');
+    var said = [field.value].concat(__vunoraEarlierWords[field.tag] || []);
+    for (var s = 0; s < said.length; s++)
+        if (__vunoraNorm(said[s]) === shown)
+            return true;
+    return false;
+}
 function __vunoraCanvasFieldTarget(tgt, caret) {
     var textNode = caret && caret.node && caret.node.nodeType === 3 ? caret.node : null;
     var el = textNode ? textNode.parentElement : (tgt && tgt.closest ? tgt.closest('[data-vunora-anchor],[data-vunora-field]') : null);
@@ -2993,32 +3518,33 @@ function __vunoraCanvasFieldTarget(tgt, caret) {
         return null;
     if (__vunoraCanvasLockedEl(el))
         return null;
+    var callSite = __vunoraCallSite(el, __vunoraTextSites(__vunoraCollectFieldCandidates()));
     var fields = __vunoraElementTextFields(el, '');
-    var ownTag = el.getAttribute('data-vunora-field') || '';
-    if (fields.length === 0 && ownTag)
-        fields = __vunoraElementTextFields(el, ownTag);
+    var byWords = fields.length === 0 ? el.getAttribute('data-vunora-field') || '' : '';
+    if (byWords)
+        fields = __vunoraElementTextFields(el, byWords);
     if (fields.length === 0)
         return null;
     var tag = '';
     var mode = 'whole';
     var onlyField = fields[0];
-    if (fields.length === 1 && onlyField && (!el.children || el.children.length === 0)) {
+    if (fields.length === 1 && onlyField && (!el.children || el.children.length === 0) && __vunoraShowsOnly(el, onlyField)) {
         tag = onlyField.tag;
     }
     else {
         if (!textNode)
             return null;
-        __vunoraClaimTextNodes(el, '');
+        __vunoraClaimTextNodes(el, byWords);
         tag = textNode.__vunoraFieldTag || '';
         mode = 'run';
     }
     var info = __vunoraParseFieldTag(tag);
     if (!info || info.collection === 'posts')
         return null;
-    var anchor = el.getAttribute('data-vunora-anchor') || '';
+    var anchor = el.getAttribute('data-vunora-anchor') || callSite;
     if (!anchor || anchor.length > __VUNORA_CANVAS_MAX_ANCHOR)
         return null;
-    return { el: el, node: textNode, mode: mode, tag: tag, fieldName: info.fieldName, collection: info.collection, docId: info.docId, anchor: anchor };
+    return { el: el, node: textNode, mode: mode, tag: tag, fieldName: info.fieldName, collection: info.collection, docId: info.docId, anchor: anchor, callSite: callSite };
 }
 function __vunoraStartCanvasFieldEdit(target, caret) {
     if (!__vunoraTrustedParentOrigin() || !__vunoraPreviewSessionId())
@@ -3047,6 +3573,7 @@ function __vunoraStartCanvasFieldEdit(target, caret) {
         collection: target.collection,
         docId: target.docId,
         anchor: target.anchor,
+        callSite: target.callSite,
         prevText: editEl.textContent || '',
         done: false,
         onKeydown: null,
@@ -3068,6 +3595,7 @@ function __vunoraStartCanvasFieldEdit(target, caret) {
         setTimeout(function () { if (!edit.done)
             __vunoraCommitCanvasFieldText(edit); }, 0);
     };
+    edit.onInput = function () { __vunoraSayTyping(edit); };
     editEl.setAttribute('contenteditable', 'plaintext-only');
     var mode = '';
     try {
@@ -3081,6 +3609,7 @@ function __vunoraStartCanvasFieldEdit(target, caret) {
     editEl.setAttribute('data-vunora-editing', '1');
     editEl.addEventListener('keydown', edit.onKeydown);
     editEl.addEventListener('blur', edit.onBlur);
+    editEl.addEventListener('input', edit.onInput);
     __vunoraActiveEdit = edit;
     try {
         editEl.focus();
@@ -3126,11 +3655,13 @@ function __vunoraCommitCanvasFieldText(edit) {
     var value = edit.el.textContent || '';
     if (value === edit.prevText) {
         __vunoraFinishCanvasFieldEdit(edit, value);
+        __vunoraSayTypingDone();
         return;
     }
     var out = __vunoraOutbound();
-    if (!out || !value.replace(/s+/g, '') || value.length > 20000) {
+    if (!out || !value.replace(/\s+/g, '') || value.length > 20000) {
         __vunoraFinishCanvasFieldEdit(edit, edit.prevText);
+        __vunoraSayTypingDone();
         return;
     }
     var host = edit.host;
@@ -3147,14 +3678,17 @@ function __vunoraCommitCanvasFieldText(edit) {
                 host.textContent = prevText;
         },
     };
-    __vunoraPost(out, 'vunora-canvas-text', {
+    var said = {
         anchor: edit.anchor,
         value: value,
         prevValue: prevText,
         fieldName: edit.fieldName,
         collection: edit.collection,
         docId: edit.docId,
-    });
+    };
+    if (edit.callSite)
+        said.callSite = edit.callSite;
+    __vunoraPost(out, 'vunora-canvas-text', said);
 }
 // ── Snapshot handshake ──
 function __vunoraAcceptedHandshakeOrigin(origins, origin) {
@@ -3496,20 +4030,30 @@ function initVunoraClickToEdit() {
                 return;
             var canvasEl = tgt.closest('[data-vunora-anchor]');
             if (!canvasEl) {
+                var unmarkedField = tgt.closest('[data-vunora-field]');
+                if (unmarkedField) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    __vunoraHandleFieldFocus(unmarkedField);
+                    return;
+                }
                 __vunoraInertActivation(e, tgt);
                 return;
             }
             e.preventDefault();
             e.stopPropagation();
             var selectionMode = e.shiftKey ? 'range' : (e.metaKey || e.ctrlKey ? 'toggle' : 'replace');
-            __vunoraHandleDynamicSelect(canvasEl, selectionMode);
-            __vunoraApplyCanvasSelection(canvasEl.getAttribute('data-vunora-anchor') || null);
-            if (selectionMode === 'replace') {
-                var fieldCaret = __vunoraCaretAt(e.clientX, e.clientY);
-                var fieldTarget = __vunoraCanvasFieldTarget(tgt, fieldCaret);
-                if (fieldTarget)
-                    __vunoraStartCanvasFieldEdit(fieldTarget, fieldCaret);
-            }
+            var fieldCaret = __vunoraCaretAt(e.clientX, e.clientY);
+            var fieldTarget = __vunoraCanvasFieldTarget(tgt, fieldCaret);
+            var fieldEl = fieldTarget ? null : tgt.closest('[data-vunora-field]');
+            var picked = fieldTarget || (fieldEl ? __vunoraParseFieldTag(fieldEl.getAttribute('data-vunora-field')) : null);
+            var canvasCopy = __vunoraAnchorOccurrence(canvasEl);
+            __vunoraHandleDynamicSelect(canvasEl, selectionMode, picked && {
+                collection: picked.collection, docId: String(picked.docId), fieldName: picked.fieldName,
+            }, canvasCopy);
+            __vunoraApplyCanvasSelection(canvasEl.getAttribute('data-vunora-anchor') || null, undefined, undefined, undefined, undefined, canvasCopy);
+            if (selectionMode === 'replace' && fieldTarget)
+                __vunoraStartCanvasFieldEdit(fieldTarget, fieldCaret);
             return;
         }
         if (overlayMode === 'mapping' || overlayMode === 'dynamic') {
@@ -3568,19 +4112,12 @@ function initVunoraClickToEdit() {
             return;
         if (tgt.closest('[data-vunora-editing="1"]'))
             return;
-        var el = tgt.closest('[data-vunora-anchor]');
+        var el = __vunoraCanvasLift(tgt);
         if (!el)
-            return;
-        var anchor = el.getAttribute('data-vunora-anchor') || '';
-        if (!anchor || anchor.length > __VUNORA_CANVAS_MAX_ANCHOR)
-            return;
-        var parentAnchor = __vunoraCanvasParentAnchor(el);
-        if (parentAnchor === null)
             return;
         __vunoraCanvasNativeDrag = {
             el: el,
-            anchor: anchor,
-            parentAnchor: parentAnchor,
+            parentEl: __vunoraCanvasParentEl(el),
             startX: e.clientX,
             startY: e.clientY,
             active: false,
@@ -3608,7 +4145,7 @@ function initVunoraClickToEdit() {
             }
         }
         var slot = __vunoraResolveCanvasReorder(e.clientX, e.clientY, drag);
-        drag.target = slot ? { anchor: slot.anchor, edge: slot.edge } : null;
+        drag.target = slot;
         __vunoraApplyCanvasDropIndicator(slot ? slot.el : null, slot ? slot.edge : null);
     }, true);
     document.addEventListener('pointerup', function () {
@@ -3625,7 +4162,7 @@ function initVunoraClickToEdit() {
         if (!__vunoraInCanvas() || !__vunoraCanvasDragAllowed)
             return;
         if (slot)
-            __vunoraPostCanvasReorder(drag.anchor, slot.anchor, slot.edge);
+            __vunoraPostCanvasReorder(drag.el, slot.el, slot.edge);
     }, true);
     document.addEventListener('pointercancel', function () {
         if (!alive())
@@ -3826,6 +4363,10 @@ function initVunoraClickToEdit() {
                 return;
             if (data.sectionAnchor !== undefined && (typeof data.sectionAnchor !== 'string' || !data.sectionAnchor || data.sectionAnchor.length > __VUNORA_CANVAS_MAX_ANCHOR))
                 return;
+            if (data.occurrence !== undefined && !__vunoraIsOccurrence(data.occurrence))
+                return;
+            if (data.sectionOccurrence !== undefined && !__vunoraIsOccurrence(data.sectionOccurrence))
+                return;
             if (data.anchors !== undefined) {
                 if (data.anchor === null && data.anchors.length !== 0)
                     return;
@@ -3834,9 +4375,9 @@ function initVunoraClickToEdit() {
             }
             if (!__vunoraInCanvas())
                 return;
-            __vunoraApplyCanvasSelection(data.anchor, data.anchors, data.hiddenAnchors, data.lockedAnchors, data.sectionAnchor);
+            __vunoraApplyCanvasSelection(data.anchor, data.anchors, data.hiddenAnchors, data.lockedAnchors, data.sectionAnchor, data.occurrence, data.sectionOccurrence);
             if (typeof data.anchor === 'string')
-                __vunoraRevealCanvasSelection(data.anchor);
+                __vunoraRevealCanvasSelection(data.anchor, data.occurrence);
             return;
         }
         if (data.type === __VUNORA_CANVAS_WATCH_TYPE) {
@@ -3848,6 +4389,7 @@ function initVunoraClickToEdit() {
                     return;
             }
             __vunoraCanvasWatch = watchList.slice();
+            __vunoraCanvasWatchCopies = Array.isArray(data.occurrences) ? data.occurrences : [];
             __vunoraCanvasWatchKeys = [];
             if (__vunoraInCanvas())
                 __vunoraPostWatchedGeometry();
@@ -3914,6 +4456,15 @@ function initVunoraClickToEdit() {
             if (data.allowed !== true && data.allowed !== false)
                 return;
             __vunoraCanvasDragAllowed = data.allowed;
+            var dragPage = data.page;
+            __vunoraCanvasDragPage =
+                dragPage && typeof dragPage.file === 'string' && Array.isArray(dragPage.parts) &&
+                    dragPage.parts.length <= __VUNORA_CANVAS_MAX_NODES &&
+                    dragPage.parts.every(function (part) {
+                        return part && typeof part.anchor === 'string' && __vunoraIsOccurrence(part.occurrence);
+                    })
+                    ? dragPage
+                    : null;
             if (!data.allowed)
                 __vunoraCancelCanvasNativeDrag(true);
             return;
@@ -3983,8 +4534,7 @@ function initVunoraClickToEdit() {
                     }
                     catch (e) { /* noop */ }
                 }
-                if (previewTextEl.textContent !== data.value)
-                    previewTextEl.textContent = data.value;
+                __vunoraSetWords(previewTextEl, data.value);
                 return;
             }
             __vunoraCanvasFlipText(previewTextEl, data.anchor, data.value, previewSide === 'after');
@@ -4072,6 +4622,7 @@ function initVunoraClickToEdit() {
                 __vunoraFlashState(textEl, 'data-vunora-error');
             }
             __vunoraSchedulePageText();
+            __vunoraSayTypingDone();
             return;
         }
         if (data.type === 'vunora-canvas-rich-text-result') {
@@ -4096,6 +4647,7 @@ function initVunoraClickToEdit() {
                 __vunoraFlashState(richTextEl, 'data-vunora-error');
             }
             __vunoraSchedulePageText();
+            __vunoraSayTypingDone();
             return;
         }
         if (data.type !== 'vunora-field-edit-result')
