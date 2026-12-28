@@ -105,7 +105,7 @@ const Hero = () => {
 
             <h1 className="text-3xl sm:text-4xl md:text-6xl lg:text-7xl font-bold text-white leading-tight mb-4">
               <span className="block bg-gradient-to-r from-white to-gray-300 bg-clip-text text-transparent">
-                {f.hero_text_1 ?? 'AWS Cloud Club QA28 A'}
+                {f.hero_text_1 ?? 'AWS Cloud Club'}
               </span>
             </h1>
 
